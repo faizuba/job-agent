@@ -14,11 +14,14 @@ is skipped unless you ask for it:
     RUN_LIVE_EVAL=1 python -m unittest tests.test_eval
 """
 
+import argparse
+import io
 import os
 import sys
 import tempfile
+import types
 import unittest
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -177,6 +180,31 @@ class ScoreFunctionTests(unittest.TestCase):
             card = evaluate.score(conn, tmp / "drafts")
         self.assertEqual(card.line(), "0/6 statuses, 0/3 skips, 0/1 drafts")
         self.assertEqual(len(card.problems), 6 + 3 + 1)
+
+
+class EvalCommandTests(unittest.TestCase):
+    """`python main.py eval`, with the real agent swapped for the scripted one (free)."""
+
+    def run_command(self, script, runs):
+        import main
+        fake_agent = types.ModuleType("agent")              # stands in for agent.py
+        fake_agent.MODEL, fake_agent.run_agent = "scripted", scripted_agent(script)
+        out = io.StringIO()
+        with mock.patch.dict(sys.modules, {"agent": fake_agent}), \
+             mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "not-a-real-key"}), \
+             redirect_stdout(out):
+            main.cmd_eval(argparse.Namespace(runs=runs, no_cache=False))
+        return out.getvalue()
+
+    def test_all_runs_pass(self):
+        output = self.run_command(CORRECT_SCRIPT, runs=2)
+        self.assertIn("Run 2: 6/6 statuses, 3/3 skips, 1/1 drafts  PASS", output)
+        self.assertIn("2/2 runs perfect", output)
+
+    def test_failing_run_prints_problems_and_exits_1(self):
+        with self.assertRaises(SystemExit) as stop:
+            self.run_command(CORRECT_SCRIPT[:-1], runs=1)
+        self.assertEqual(stop.exception.code, 1)
 
 
 @unittest.skipUnless(os.environ.get("RUN_LIVE_EVAL") == "1",
