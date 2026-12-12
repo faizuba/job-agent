@@ -4,6 +4,7 @@ main.py — the command line you actually run.
   python main.py run --fake        practice run on the sample inbox (start here)
   python main.py run --fake --no-cache   same, with prompt caching off (for cost comparisons)
   python main.py run               real run on your Gmail
+  python main.py eval --runs 3     grade 3 fresh practice runs against the answer key
   python main.py show              print your tracker table (no AI, no cost)
   python main.py reset --fake      delete the practice database to start over
 """
@@ -35,6 +36,11 @@ def load_env_file(filename: str = ".env") -> None:
         os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
 
 
+def require_api_key():
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        raise SystemExit("No ANTHROPIC_API_KEY found. Run ./setup.sh to save it in .env.")
+
+
 def cmd_run(args):
     from agent import MODEL, run_agent    # imported here so `show` works without the AI library
     from inbox import FakeInbox, GmailInbox
@@ -42,9 +48,7 @@ def cmd_run(args):
     from run_log import RunLog
     from tools import ToolContext
 
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        raise SystemExit("No ANTHROPIC_API_KEY found. Run ./setup.sh to save it in .env.")
-
+    require_api_key()
     inbox = FakeInbox() if args.fake else GmailInbox()
     conn = tracker_db.connect(PRACTICE_DB if args.fake else tracker_db.DB_PATH)
     ctx = ToolContext(inbox, conn, max_drafts=args.max_drafts)
@@ -62,6 +66,38 @@ def cmd_run(args):
     print_table(conn)
     if ctx.log_path:
         print(f"\nFull step-by-step log saved to {ctx.log_path.relative_to(Path(__file__).parent)}")
+
+
+def cmd_eval(args):
+    """Run the agent several times on the practice inbox and score each run (see evaluate.py).
+
+    Each run starts from an empty tracker in a temporary folder, so your practice
+    tracker isn't touched. Exits with code 1 if any run was not perfect, which makes it
+    easy to use from a script later ("did my prompt change break anything?").
+    """
+    require_api_key()
+    from agent import MODEL               # imported here so `show` works without the AI library
+    from evaluate import run_practice_eval, summarize
+
+    if args.runs < 1:
+        raise SystemExit("--runs must be at least 1")
+    print(f"Evaluating {MODEL} on the practice inbox: {args.runs} fresh run(s), "
+          f"prompt caching {'off' if args.no_cache else 'on'}. This uses API credit.\n")
+
+    runs = []
+    for i in range(1, args.runs + 1):
+        print(f"Run {i}: ", end="", flush=True)      # shows progress while the agent works
+        run = run_practice_eval(cache=not args.no_cache)
+        cost = f"${run.cost_usd:.4f}" if run.cost_usd is not None else "cost unknown"
+        print(f"{run.card.line()}  {'PASS' if run.card.perfect else 'FAIL'}  ({cost})")
+        for problem in run.card.problems:
+            print(f"    - {problem}")
+        runs.append(run)
+
+    print("\n" + summarize(runs))
+    print("Step-by-step logs are in runs/ (one JSON file per run).")
+    if not all(r.card.perfect for r in runs):
+        raise SystemExit(1)
 
 
 def cmd_show(args):
@@ -99,6 +135,11 @@ if __name__ == "__main__":
     run.add_argument("--no-cache", action="store_true",
                      help="turn prompt caching off (to measure what caching saves)")
     run.set_defaults(func=cmd_run)
+
+    ev = sub.add_parser("eval", help="score fresh practice runs against the answer key")
+    ev.add_argument("--runs", type=int, default=1, help="how many runs (default 1)")
+    ev.add_argument("--no-cache", action="store_true", help="turn prompt caching off")
+    ev.set_defaults(func=cmd_eval)
 
     show = sub.add_parser("show", help="print the tracker")
     show.add_argument("--fake", action="store_true")
