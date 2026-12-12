@@ -68,5 +68,6 @@ Sonnet runs.
 - Two runs per setting is still a small sample. Models aren't fully deterministic: run each 3+ times.
 - The role name isn't always identical: some runs stored "Sales Strategy & Pricing Intern (Summer 2027)".
   An automated eval should match role names loosely.
-- Automate the scoring in `tests/test_eval.py` instead of checking by hand.
+- ~~Automate the scoring~~: done in `evaluate.py`. `python main.py eval --runs 3` scores each run and
+  matches role names loosely (word sets, parentheses ignored). Add its output as rows here.
 - Add harder fake emails (e.g. a recruiter writing from a personal address) and re-test.

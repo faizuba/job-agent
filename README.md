@@ -61,6 +61,15 @@ because it remembers what it already processed.
 
 **5. Start over any time:** `python main.py reset --fake`
 
+**6. Grade it automatically**
+```bash
+python main.py eval --runs 3
+```
+Runs the agent 3 times, each on a fresh tracker in a temporary folder (your practice tracker
+isn't touched), and scores every run against the table below, e.g.
+`Run 1: 6/6 statuses, 3/3 skips, 1/1 drafts  PASS`. Any mistake is listed in plain English.
+Each run costs the same as a normal practice run. The answer key lives in `evaluate.py`.
+
 ### Results: model comparison (Nov 16, 2026, sample inbox, 1 run each)
 
 | | Sonnet 5.5 | Haiku 5.5 |
@@ -81,7 +90,8 @@ sample; next step is repeated runs with an automated eval.
 All runs, logs and the prompt caching experiment are in [results/](results/README.md).
 
 ### What a correct practice run looks like
-Use this to check the agent's work. It's your first **evaluation set**.
+Use this to check the agent's work. It's your first **evaluation set**. `python main.py eval`
+checks it for you; the same answer key is in `evaluate.py` (keep the two in sync).
 
 | Company | Role | Expected status | Follow-up draft? |
 |---|---|---|---|
@@ -136,6 +146,7 @@ tools in `tools.py`, and your code decides what actually happens. That's where t
 6. **`main.py`** is the command line around everything.
 7. **`costs.py`** turns token counts into dollars, and **`run_log.py`** saves every step to `runs/*.json`.
 8. **`mcp_server.py`** shares the tracker, read-only, with AI assistants (see below).
+9. **`evaluate.py`** grades a practice run against the answer key (`python main.py eval`).
 
 ### Key ideas to be able to explain in an interview
 - **Tool use:** the model never runs code. It *requests* a tool with arguments, and your program runs it
@@ -220,8 +231,10 @@ Your computer needs to be on at that time. Moving it to the cloud is a good late
    Is it consistent? (AI isn't perfectly deterministic. Noticing that is part of the learning.)
 2. **Break it on purpose.** Delete the "Statuses never move backwards" sentence from the tool description
    and the rank check in `tracker_db.py`. Does Harbor Capital get downgraded? That's why guardrails live in code.
-3. **Automate the evaluation.** Write `tests/test_eval.py` that runs the agent on the fake inbox and checks
-   the table above automatically. Report a score like "6/6 statuses, 3/3 skips, 1/1 drafts."
+3. **Automate the evaluation.** Done: `python main.py eval --runs 3` scores runs like "6/6 statuses,
+   3/3 skips, 1/1 drafts". `tests/test_eval.py` checks the grader itself for free, and
+   `RUN_LIVE_EVAL=1 python -m unittest tests.test_eval` adds one real (paid) run. Next: run it after
+   every prompt change, and add harder emails to the answer key.
 4. **Add a tool.** For example `create_calendar_event` for interview and assessment deadlines (Google Calendar API),
    or `extract_deadline` that stores due dates in a new column.
 5. **Connect Gmail** and backfill your real applications.
