@@ -7,6 +7,7 @@ token.json
 tracker.db
 tracker_practice.db
 drafts/
+exports/
 # Full run logs: on Gmail runs these contain pieces of your real emails
 runs/
 

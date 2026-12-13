@@ -239,8 +239,11 @@ Your computer needs to be on at that time. Moving it to the cloud is a good late
    or `extract_deadline` that stores due dates in a new column.
 5. **Connect Gmail** and backfill your real applications.
 6. **Schedule it** and use it for your whole recruiting season.
-7. **Build a dashboard.** Point Power BI or Tableau at the SQLite database (funnel: applied → interview → offer,
-   response rate by company type, days-to-response). This links it back to your data-analytics project.
+7. **Build a dashboard.** `python main.py export` (add `--fake` for the practice tracker) writes
+   `exports/applications.csv`, `events.csv` and `funnel.csv`, with the furthest stage each application
+   reached and the days the company took to reply already worked out. Load them in Power BI or Tableau
+   (funnel: applied → interview → offer, response rate, days-to-response). `exports/` is gitignored
+   because it holds your real applications. This links it back to your data-analytics project.
 8. **Make your own eval set.** Label 30 real emails by hand, measure accuracy, improve the prompt, and measure again.
    "Accuracy went from 80% to 97%" is a strong resume line.
 

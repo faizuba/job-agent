@@ -6,6 +6,7 @@ main.py — the command line you actually run.
   python main.py run               real run on your Gmail
   python main.py eval --runs 3     grade 3 fresh practice runs against the answer key
   python main.py show              print your tracker table (no AI, no cost)
+  python main.py export            write CSVs for Power BI / Tableau into exports/ (no AI, no cost)
   python main.py reset --fake      delete the practice database to start over
 """
 
@@ -104,6 +105,15 @@ def cmd_show(args):
     print_table(tracker_db.connect(PRACTICE_DB if args.fake else tracker_db.DB_PATH))
 
 
+def cmd_export(args):
+    import export                                 # only needed for this command
+    conn = tracker_db.connect(PRACTICE_DB if args.fake else tracker_db.DB_PATH)
+    paths = export.export_csv(conn, args.out)
+    for name, path in paths.items():
+        print(f"Wrote {path}")
+    print("In Power BI: Get data -> Text/CSV for each file, then link applications.id to events.application_id.")
+
+
 def cmd_reset(args):
     path = Path(PRACTICE_DB if args.fake else tracker_db.DB_PATH)
     if not args.fake and input(f"Delete {path}? This erases your real tracker. Type yes: ") != "yes":
@@ -144,6 +154,11 @@ if __name__ == "__main__":
     show = sub.add_parser("show", help="print the tracker")
     show.add_argument("--fake", action="store_true")
     show.set_defaults(func=cmd_show)
+
+    exp = sub.add_parser("export", help="write the tracker as CSVs for a dashboard")
+    exp.add_argument("--fake", action="store_true", help="export the practice tracker")
+    exp.add_argument("--out", default="exports", help="folder to write to (default exports/)")
+    exp.set_defaults(func=cmd_export)
 
     reset = sub.add_parser("reset", help="delete the tracker database")
     reset.add_argument("--fake", action="store_true")
