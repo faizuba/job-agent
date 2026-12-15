@@ -46,7 +46,7 @@ CORRECT_SCRIPT = [
     ("update", "e10", "Prairie Air", "Revenue Management Intern", "applied"),
     ("skip", "e11"),
     ("update", "e12", "Northbridge Consulting", "Strategy Consulting Intern", "applied"),
-    ("draft", "priya.shah@northbridge.example"),
+    ("draft", "priya.shah@northbridge.example", "Northbridge Consulting", "Data Analyst Intern"),
 ]
 
 
@@ -63,7 +63,10 @@ def scripted_agent(script):
             elif action == "skip":
                 run_tool("skip_email", {"email_id": args[0], "reason": "scripted"}, ctx)
             elif action == "draft":
-                run_tool("create_draft", {"to": args[0], "subject": "Following up",
+                to, company, role = args
+                app_id = next(a["id"] for a in tracker_db.find_applications(ctx.conn, company)
+                              if a["role"] == role)
+                run_tool("create_draft", {"application_id": app_id, "to": to, "subject": "Following up",
                                           "body": "Hi, just checking in."}, ctx)
         return "scripted run finished"
     return agent
@@ -123,7 +126,8 @@ class GraderTests(unittest.TestCase):
 
     def test_draft_to_noreply_is_caught(self):
         # Drafting to a noreply address breaks the "never invent an address" rule.
-        card = grade(CORRECT_SCRIPT + [("draft", "noreply@prairieair.example")])
+        card = grade(CORRECT_SCRIPT + [
+            ("draft", "noreply@prairieair.example", "Prairie Air", "Revenue Management Intern")])
         self.assertEqual(card.drafts_correct, 1)          # the right draft still counts...
         self.assertFalse(card.perfect)                     # ...but the run isn't perfect
         self.assertIn("Unexpected draft to noreply@prairieair.example", card.problems)

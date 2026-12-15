@@ -94,7 +94,8 @@ TOOL_SCHEMAS = [
     {
         "name": "list_stale_applications",
         "description": "List applications still in 'applied' or 'assessment' with no update for N days. "
-                       "These are candidates for a polite follow-up.",
+                       "These are candidates for a polite follow-up. Applications that already got a "
+                       "follow-up draft are left out until there is news and they go quiet again.",
         "input_schema": {
             "type": "object",
             "properties": {"days": {"type": "integer", "description": "Default 14."}},
@@ -103,15 +104,18 @@ TOOL_SCHEMAS = [
     {
         "name": "create_draft",
         "description": "Save a follow-up email as a DRAFT for the user to review. It is never sent automatically. "
-                       "Keep it short (under 120 words), polite, and specific to the company and role.",
+                       "Keep it short (under 120 words), polite, and specific to the company and role. "
+                       "Only one follow-up per application is allowed until the company replies.",
         "input_schema": {
             "type": "object",
             "properties": {
+                "application_id": {"type": "integer",
+                                   "description": "The application's `id` from list_stale_applications."},
                 "to": {"type": "string", "description": "Recipient address (from the original email)."},
                 "subject": {"type": "string"},
                 "body": {"type": "string"},
             },
-            "required": ["to", "subject", "body"],
+            "required": ["application_id", "to", "subject", "body"],
         },
     },
 ]
@@ -167,7 +171,18 @@ def run_tool(name: str, args: dict, ctx: ToolContext):
         # GUARDRAIL: cap drafts per run, enforced in code, not just in the prompt.
         if ctx.drafts_created >= ctx.max_drafts:
             return {"error": f"Draft limit reached ({ctx.max_drafts} per run). Do not create more."}
+        app = tracker_db.get_application(ctx.conn, int(args["application_id"]))
+        if app is None:
+            return {"error": f"No application with id {args['application_id']}. "
+                             "Use an id from list_stale_applications."}
+        # GUARDRAIL: one follow-up per silence, however many mornings the agent runs.
+        drafted_at = tracker_db.followup_drafted_at(ctx.conn, app)
+        if drafted_at:
+            return {"error": f"A follow-up for {app['company']} / {app['role']} was already drafted on "
+                             f"{drafted_at[:10]} and there has been no news since. Do not draft another."}
         result = ctx.inbox.create_draft(args["to"], args["subject"], args["body"])
+        # Recorded only after the draft is saved: if saving fails, the next run can try again.
+        tracker_db.record_followup(ctx.conn, app, args["to"], args["subject"])
         ctx.drafts_created += 1
         ctx.log.append(f"Drafted follow-up: '{args['subject']}' -> {args['to']}")
         return result

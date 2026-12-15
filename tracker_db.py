@@ -4,10 +4,11 @@ tracker_db.py — the agent's long-term memory.
 The AI model forgets everything between runs. This SQLite database is what lets
 the agent "remember" your applications from one morning to the next.
 
-Three tables:
+Four tables:
   applications      one row per (company, role) you applied to
   events            history: every email that changed an application
   processed_emails  email IDs the agent already handled, so it never re-reads them
+  followups         follow-up drafts already written, so it never nags the same person twice
 """
 
 import sqlite3
@@ -49,6 +50,17 @@ CREATE TABLE IF NOT EXISTS processed_emails (
     email_id      TEXT PRIMARY KEY,
     processed_at  TEXT NOT NULL,
     outcome       TEXT
+);
+-- silent_since is a copy of the application's last_update when the draft was written.
+-- While the two still match, the company hasn't replied since, so one draft is enough.
+CREATE TABLE IF NOT EXISTS followups (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_id  INTEGER NOT NULL REFERENCES applications(id),
+    silent_since    TEXT NOT NULL,
+    drafted_at      TEXT NOT NULL,
+    to_address      TEXT,
+    subject         TEXT,
+    UNIQUE(application_id, silent_since)
 );
 """
 
@@ -134,14 +146,44 @@ def mark_processed(conn, email_id: str, outcome: str, commit: bool = True):
 
 
 def stale_applications(conn, days: int = 14) -> list[dict]:
-    """Applications still waiting (applied/assessment) with no news for `days` days."""
+    """
+    Applications still waiting (applied/assessment) with no news for `days` days,
+    minus the ones that already got a follow-up during this silence. Without that last
+    part, a daily run would draft the same follow-up again every morning.
+    """
     cutoff = (date.today() - timedelta(days=days)).isoformat()
     rows = conn.execute(
-        "SELECT * FROM applications WHERE status IN ('applied','assessment') "
-        "AND last_update <= ? ORDER BY last_update",
+        "SELECT * FROM applications a WHERE status IN ('applied','assessment') "
+        "AND last_update <= ? "
+        "AND NOT EXISTS (SELECT 1 FROM followups f "
+        "                WHERE f.application_id = a.id AND f.silent_since = a.last_update) "
+        "ORDER BY last_update",
         (cutoff,),
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def get_application(conn, application_id: int) -> dict | None:
+    row = conn.execute("SELECT * FROM applications WHERE id=?", (application_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def followup_drafted_at(conn, app: dict) -> str | None:
+    """When a follow-up was drafted during the current silence, or None if there isn't one."""
+    row = conn.execute(
+        "SELECT drafted_at FROM followups WHERE application_id=? AND silent_since=?",
+        (app["id"], app["last_update"]),
+    ).fetchone()
+    return row["drafted_at"] if row else None
+
+
+def record_followup(conn, app: dict, to: str, subject: str):
+    conn.execute(
+        "INSERT INTO followups (application_id, silent_since, drafted_at, to_address, subject) "
+        "VALUES (?,?,?,?,?)",
+        (app["id"], app["last_update"], datetime.now().isoformat(timespec="seconds"), to, subject),
+    )
+    conn.commit()
 
 
 def all_applications(conn) -> list[dict]:
