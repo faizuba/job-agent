@@ -8,14 +8,14 @@ It never sends email.
 - Working starter code, written by hand without an agent framework so I learn the loop:
   - `agent.py`: the agent loop (call model → run requested tools → send results back → repeat; max 25 steps)
   - `tools.py`: tool schemas the model sees + `run_tool()` that executes them (draft cap enforced here)
-  - `tracker_db.py`: SQLite memory (applications, events, processed_emails); statuses never move backwards
+  - `tracker_db.py`: SQLite memory (applications, events, processed_emails, followups); statuses never move backwards; one follow-up draft per silence
   - `inbox.py`: `FakeInbox` (practice, `sample_data/fake_inbox.json`) and `GmailInbox` (real Gmail API)
   - `prompts.py`: system prompt; `main.py`: CLI (`run --fake`, `run`, `eval --runs N`, `show`, `reset`; `--no-cache` turns prompt caching off)
   - `costs.py`: token → dollar math (incl. cache reads/writes); `run_log.py`: full JSON log of every run in `runs/` (gitignored)
   - `mcp_server.py`: read-only MCP server over the tracker (for Claude desktop / Claude Code)
   - `scripts/make_demo_svg.py`: builds `docs/demo.svg` (README animation) from a saved run in `results/`
   - `evaluate.py`: answer key for the fake inbox + grader; `python main.py eval --runs N` scores fresh runs
-  - `tests/`: 34 passing tests, all free (`python -m unittest discover tests`); 1 paid live eval, skipped unless `RUN_LIVE_EVAL=1`
+  - `tests/`: 41 passing tests, all free (`python -m unittest discover tests`); 1 paid live eval, skipped unless `RUN_LIVE_EVAL=1`
   - `results/`: saved run outputs + analysis (`results/README.md`); add new runs as rows there
 - The README's "What a correct practice run looks like" table is the expected outcome for the fake inbox.
 

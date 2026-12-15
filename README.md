@@ -122,7 +122,7 @@ flowchart LR
 
     T --> I["inbox.py<br/>practice inbox or Gmail<br/>read + drafts only"]
     T --> D[("tracker_db.py<br/>SQLite memory")]
-    G{{"Guardrails in code<br/>status never moves backwards<br/>max 3 drafts per run<br/>never sends email"}} -.-> T
+    G{{"Guardrails in code<br/>status never moves backwards<br/>max 3 drafts per run<br/>one follow-up per silence<br/>never sends email"}} -.-> T
 
     L --> C["costs.py<br/>tokens to dollars"]
     L --> R["runs/*.json<br/>step-by-step log"]
@@ -134,8 +134,9 @@ tools in `tools.py`, and your code decides what actually happens. That's where t
 
 ### Read the files in this order
 
-1. **`tracker_db.py`** is long-term memory. Three tables: applications, events (history),
-   processed_emails (so nothing gets handled twice). Note the status rules enforced in code.
+1. **`tracker_db.py`** is long-term memory. Four tables: applications, events (history),
+   processed_emails (so nothing gets handled twice) and followups (so nobody gets nagged twice). Note the
+   status rules enforced in code.
 2. **`inbox.py`** gives the agent access to email. `FakeInbox` and `GmailInbox` have identical methods, so
    you can swap one for the other.
 3. **`tools.py`** defines what the agent can do. `TOOL_SCHEMAS` is what the model *sees*; `run_tool()`
