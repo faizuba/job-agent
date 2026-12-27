@@ -6,6 +6,7 @@ main.py — the command line you actually run.
   python main.py run               real run on your Gmail
   python main.py eval --runs 3     grade 3 fresh practice runs against the answer key
   python main.py show              print your tracker table (no AI, no cost)
+  python main.py export --fake     save the tracker as CSV for Power BI / Tableau (no AI, no cost)
   python main.py reset --fake      delete the practice database to start over
 """
 
@@ -104,6 +105,26 @@ def cmd_show(args):
     print_table(tracker_db.connect(PRACTICE_DB if args.fake else tracker_db.DB_PATH))
 
 
+def cmd_export(args):
+    """Save the tracker as two CSV files for a dashboard (see export.py). No AI, no cost."""
+    from export import export_tracker
+
+    db = Path(PRACTICE_DB if args.fake else tracker_db.DB_PATH)
+    if not db.exists():          # connect() would quietly create an empty tracker; say so instead
+        hint = "python main.py run --fake" if args.fake else "python main.py run"
+        raise SystemExit(f"No tracker at {db} yet. Run the agent first: {hint}")
+    conn = tracker_db.connect(str(db))
+    try:
+        paths = export_tracker(conn, args.out)
+        count = len(tracker_db.all_applications(conn))
+    finally:
+        conn.close()
+    print(f"Exported {count} applications from {db}:")
+    for path in paths.values():
+        print(f"  {path}")
+    print("Open them in Power BI, Tableau or Excel. Run this again to refresh them.")
+
+
 def cmd_reset(args):
     path = Path(PRACTICE_DB if args.fake else tracker_db.DB_PATH)
     if not args.fake and input(f"Delete {path}? This erases your real tracker. Type yes: ") != "yes":
@@ -144,6 +165,11 @@ if __name__ == "__main__":
     show = sub.add_parser("show", help="print the tracker")
     show.add_argument("--fake", action="store_true")
     show.set_defaults(func=cmd_show)
+
+    export = sub.add_parser("export", help="save the tracker as CSV files for a dashboard")
+    export.add_argument("--fake", action="store_true", help="export the practice tracker")
+    export.add_argument("--out", default="exports", help="folder for the CSV files (default exports)")
+    export.set_defaults(func=cmd_export)
 
     reset = sub.add_parser("reset", help="delete the tracker database")
     reset.add_argument("--fake", action="store_true")

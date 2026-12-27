@@ -7,6 +7,8 @@ token.json
 tracker.db
 tracker_practice.db
 drafts/
+# CSV exports for dashboards (python main.py export) hold the same personal data
+exports/
 # Full run logs: on Gmail runs these contain pieces of your real emails
 runs/
 
