@@ -148,6 +148,7 @@ tools in `tools.py`, and your code decides what actually happens. That's where t
 7. **`costs.py`** turns token counts into dollars, and **`run_log.py`** saves every step to `runs/*.json`.
 8. **`mcp_server.py`** shares the tracker, read-only, with AI assistants (see below).
 9. **`evaluate.py`** grades a practice run against the answer key (`python main.py eval`).
+10. **`export.py`** saves the tracker as CSV files for a dashboard (`python main.py export`).
 
 ### Key ideas to be able to explain in an interview
 - **Tool use:** the model never runs code. It *requests* a tool with arguments, and your program runs it
@@ -191,6 +192,32 @@ can be changed through it.
 
 `--practice` serves the practice tracker. Remove it to serve your real one once Gmail is connected.
 To use it in Claude Code instead: `claude mcp add job-tracker -- /full/path/.venv/bin/python /full/path/mcp_server.py --practice`.
+
+---
+
+## Build a dashboard (Power BI, Tableau or Excel)
+
+```bash
+python main.py export --fake     # practice tracker; leave out --fake for your real one
+```
+This writes two CSV files into `exports/` (free, no AI). Run it again any time to refresh them.
+
+| File | One row per | Handy columns |
+|---|---|---|
+| `applications.csv` | application | `status`, `days_since_update`, `heard_back` (1/0), `first_response_date`, `days_to_response`, `followups_drafted` |
+| `events.csv` | email that changed an application | `event_date`, `status`, `summary`; join to applications on `application_id` |
+
+`heard_back` is 1 once the company answered (assessment, interview, offer or rejection; withdrawing
+yourself doesn't count). `days_to_response` stays blank when the agent never saw your application go
+out, because the real start date is unknown.
+
+**Power BI:** Get data → Text/CSV → pick both files. In Model view, link them on `application_id`.
+A funnel of `status`, the average of `heard_back` (your response rate) and the average of
+`days_to_response` by company make a good first page.
+**Tableau:** Connect → Text file → `applications.csv`, then drag `events.csv` next to it and relate
+them on `application_id`.
+
+`exports/` holds your real application data, so it's in `.gitignore`.
 
 ---
 
@@ -240,8 +267,9 @@ Your computer needs to be on at that time. Moving it to the cloud is a good late
    or `extract_deadline` that stores due dates in a new column.
 5. **Connect Gmail** and backfill your real applications.
 6. **Schedule it** and use it for your whole recruiting season.
-7. **Build a dashboard.** Point Power BI or Tableau at the SQLite database (funnel: applied → interview → offer,
-   response rate by company type, days-to-response). This links it back to your data-analytics project.
+7. **Build a dashboard.** `python main.py export` saves the tracker as CSV (see "Build a dashboard" above).
+   Load it into Power BI or Tableau (funnel: applied → interview → offer, response rate by company type,
+   days-to-response). This links it back to your data-analytics project.
 8. **Make your own eval set.** Label 30 real emails by hand, measure accuracy, improve the prompt, and measure again.
    "Accuracy went from 80% to 97%" is a strong resume line.
 
