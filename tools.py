@@ -10,7 +10,8 @@ Two halves:
      That's where guardrails live.
 """
 
-from datetime import date
+import re
+from datetime import date, timedelta
 
 import tracker_db
 
@@ -70,7 +71,9 @@ TOOL_SCHEMAS = [
                 "company": {"type": "string", "description": "Company name, e.g. 'Skyline Airways'."},
                 "role": {"type": "string", "description": "Job title as written in the email."},
                 "status": {"type": "string", "enum": STATUSES},
-                "event_date": {"type": "string", "description": "Email date, YYYY-MM-DD."},
+                "event_date": {"type": "string",
+                               "description": "The date the email was sent, YYYY-MM-DD. Not a future "
+                                              "interview or deadline date: put those in notes."},
                 "summary": {"type": "string", "description": "One sentence: what this email said."},
                 "email_id": {"type": "string", "description": "The email this update came from."},
                 "notes": {"type": "string", "description": "Optional: deadlines, interviewer names, links."},
@@ -121,6 +124,32 @@ TOOL_SCHEMAS = [
 ]
 
 
+def check_event_date(value: str | None, today: date | None = None) -> str:
+    """GUARDRAIL: the model writes event dates, so check them before they're saved.
+
+    The tracker compares dates as text ("2026-11-01" < "2026-11-15"), which only works
+    for YYYY-MM-DD. "Nov 3, 2026" would sort after every real date, so that application
+    would never look stale and never get a follow-up. A future date (an interview next
+    week instead of the email's date) does the same. Raising here sends the error back
+    to the model, which fixes the date and tries again. Nothing is saved meanwhile.
+    """
+    today = today or date.today()
+    if not value:
+        return today.isoformat()
+    text = str(value).strip()
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            raise ValueError
+        day = date.fromisoformat(text)
+    except ValueError:
+        raise ValueError(f"event_date must be the email's date as YYYY-MM-DD, like "
+                         f"{today.isoformat()}; got {value!r}") from None
+    if day > today + timedelta(days=1):   # one day of slack for time zones
+        raise ValueError(f"event_date {text} is in the future. Use the date the email was sent; "
+                         f"put a future interview or deadline date in notes instead.")
+    return text
+
+
 class ToolContext:
     """Everything tools need, plus per-run guardrail counters."""
 
@@ -154,7 +183,7 @@ def run_tool(name: str, args: dict, ctx: ToolContext):
     if name == "update_application":
         result = tracker_db.upsert_application(
             ctx.conn, args["company"], args["role"], args["status"],
-            args.get("event_date") or date.today().isoformat(),
+            check_event_date(args.get("event_date")),
             args["summary"], email_id=args.get("email_id"), notes=args.get("notes"),
         )
         ctx.log.append(f"{args['company']} / {args['role']}: {result['action']}")
