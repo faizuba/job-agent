@@ -18,7 +18,7 @@ os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import tracker_db
 from inbox import FakeInbox
-from tools import ToolContext, run_tool
+from tools import ToolContext, check_event_date, run_tool
 
 
 class ToolTestCase(unittest.TestCase):
@@ -157,6 +157,62 @@ class FollowUpTests(ToolTestCase):
         self.conn = tracker_db.connect(self.db_path)
         self.ctx = self.new_run()
         self.assertEqual(len(self.stale()), 1)
+
+
+
+class EventDateTests(ToolTestCase):
+    """The guardrail on dates the model writes (check_event_date in tools.py)."""
+
+    def test_real_dates_are_kept(self):
+        out = self.update("applied", "e01", day="2026-11-01")
+        self.assertEqual(out["action"], "created")
+        self.assertEqual(tracker_db.find_applications(self.conn, "harbor")[0]["applied_date"], "2026-11-01")
+
+    def test_a_missing_date_means_today(self):
+        run_tool("update_application", {"company": "Harbor Capital", "role": "Business Analyst Intern",
+                                        "status": "applied", "summary": "test", "email_id": "e01"}, self.ctx)
+        app = tracker_db.find_applications(self.conn, "harbor")[0]
+        self.assertEqual(app["applied_date"], date.today().isoformat())
+
+    def test_other_date_formats_are_refused_and_nothing_is_saved(self):
+        for bad in ["Nov 3, 2026", "11/03/2026", "2026-11-3", "20261103", "2026-02-30", "2026-11-01T09:00", "next Tuesday"]:
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(ValueError, "YYYY-MM-DD"):
+                    self.update("applied", "e01", day=bad)
+        self.assertEqual(tracker_db.all_applications(self.conn), [])
+        self.assertFalse(tracker_db.is_processed(self.conn, "e01"), "the email is still waiting to be handled")
+
+    def test_future_dates_are_refused(self):
+        next_week = (date.today() + timedelta(days=7)).isoformat()
+        with self.assertRaisesRegex(ValueError, "in the future"):
+            self.update("interview", "e05", day=next_week)
+        self.assertEqual(tracker_db.all_applications(self.conn), [])
+
+    def test_tomorrow_is_allowed_for_time_zones(self):
+        # An email sent late in the evening in Asia can carry tomorrow's date here.
+        today = date(2026, 12, 1)
+        self.assertEqual(check_event_date("2026-12-02", today), "2026-12-02")
+        with self.assertRaises(ValueError):
+            check_event_date("2026-12-03", today)
+
+    def test_spaces_around_a_date_are_fine(self):
+        self.assertEqual(check_event_date(" 2026-11-01 ", date(2026, 12, 1)), "2026-11-01")
+
+    def test_the_error_tells_the_model_what_it_sent(self):
+        # agent.py turns an exception from run_tool into an is_error tool result, so the
+        # model reads this message and tries again with a real date.
+        with self.assertRaises(ValueError) as caught:
+            self.update("applied", "e01", day="Nov 3, 2026")
+        self.assertIn("got 'Nov 3, 2026'", str(caught.exception))
+
+    def test_a_bad_date_can_no_longer_hide_an_application_from_follow_ups(self):
+        # What used to happen: "Nov 3, 2026" sorts after every real date, so the
+        # application never looked stale. Now only a real date gets in, and it's found.
+        with self.assertRaises(ValueError):
+            self.update("applied", "e02", day="Nov 3, 2020")
+        self.update("applied", "e02", day="2020-11-03")
+        stale = run_tool("list_stale_applications", {"days": 14}, self.ctx)
+        self.assertEqual([a["company"] for a in stale], ["Harbor Capital"])
 
 
 if __name__ == "__main__":
