@@ -16,7 +16,7 @@ It never sends email.
   - `scripts/make_demo_svg.py`: builds `docs/demo.svg` (README animation) from a saved run in `results/`
   - `evaluate.py`: answer key for the fake inbox + grader; `python main.py eval --runs N` scores fresh runs
   - `export.py`: `python main.py export [--fake]` writes `exports/applications.csv` + `events.csv` for Power BI / Tableau (`exports/` is gitignored)
-  - `tests/`: 55 passing tests, all free (`python -m unittest discover tests`); 1 paid live eval, skipped unless `RUN_LIVE_EVAL=1`
+  - `tests/`: 73 passing tests, all free (`python -m unittest discover tests`); 1 paid live eval, skipped unless `RUN_LIVE_EVAL=1`
   - `results/`: saved run outputs + analysis (`results/README.md`); add new runs as rows there
 - The README's "What a correct practice run looks like" table is the expected outcome for the fake inbox.
 
