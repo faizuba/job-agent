@@ -122,7 +122,7 @@ flowchart LR
 
     T --> I["inbox.py<br/>practice inbox or Gmail<br/>read + drafts only"]
     T --> D[("tracker_db.py<br/>SQLite memory")]
-    G{{"Guardrails in code<br/>status never moves backwards<br/>max 3 drafts per run<br/>one follow-up per silence<br/>never sends email"}} -.-> T
+    G{{"Guardrails in code<br/>status never moves backwards<br/>max 3 drafts per run<br/>one follow-up per silence<br/>follow-ups only after 14 quiet days<br/>never sends email"}} -.-> T
 
     L --> C["costs.py<br/>tokens to dollars"]
     L --> R["runs/*.json<br/>step-by-step log"]
@@ -140,7 +140,8 @@ tools in `tools.py`, and your code decides what actually happens. That's where t
 2. **`inbox.py`** gives the agent access to email. `FakeInbox` and `GmailInbox` have identical methods, so
    you can swap one for the other.
 3. **`tools.py`** defines what the agent can do. `TOOL_SCHEMAS` is what the model *sees*; `run_tool()`
-   is what *actually runs*. Guardrails (like the 3-drafts-per-run cap) live here, in code.
+   is what *actually runs*. Guardrails (like the 3-drafts-per-run cap, or refusing a follow-up for an
+   application that is past `assessment` or had news in the last 14 days) live here, in code.
 4. **`prompts.py`** has the instructions. When the agent makes a judgment mistake, start here.
 5. **`agent.py`** is **the loop.** Read every comment. This is what "AI agent" means. It also turns on
    prompt caching and writes the run log.

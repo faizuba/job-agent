@@ -18,7 +18,7 @@ os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import tracker_db
 from inbox import FakeInbox
-from tools import ToolContext, check_event_date, run_tool
+from tools import ToolContext, check_event_date, check_follow_up_allowed, run_tool
 
 
 class ToolTestCase(unittest.TestCase):
@@ -213,6 +213,74 @@ class EventDateTests(ToolTestCase):
         self.update("applied", "e02", day="2020-11-03")
         stale = run_tool("list_stale_applications", {"days": 14}, self.ctx)
         self.assertEqual([a["company"] for a in stale], ["Harbor Capital"])
+
+
+class FollowUpGuardrailTests(ToolTestCase):
+    """create_draft only chases applications that are still waiting and have gone quiet
+    (check_follow_up_allowed in tools.py), whatever application_id the model sends."""
+
+    def days_ago(self, n):
+        return (date.today() - timedelta(days=n)).isoformat()
+
+    def test_applications_past_the_waiting_stage_are_refused(self):
+        for i, status in enumerate(["interview", "offer", "rejected", "withdrawn"]):
+            with self.subTest(status=status):
+                app_id = self.update(status, f"x{i}", role=f"Intern {i}",
+                                     day=self.days_ago(30))["application_id"]
+                out = self.draft(app_id)
+                self.assertIn(f"is at '{status}'", out["error"])
+        self.assertEqual(self.draft_count(), 0)
+        self.assertEqual(tracker_db.stale_applications(self.conn), [])
+
+    def test_recent_news_is_refused(self):
+        app_id = self.update("assessment", "e04", day=self.days_ago(3))["application_id"]
+        out = self.draft(app_id)
+        self.assertIn("less than 14 days ago", out["error"])
+        self.assertIn(self.days_ago(3), out["error"], "the error says when the last news was")
+        self.assertEqual(self.draft_count(), 0)
+
+    def test_14_days_of_silence_is_enough_13_is_not(self):
+        thirteen = self.update("applied", "x1", role="Intern A", day=self.days_ago(13))["application_id"]
+        fourteen = self.update("applied", "x2", role="Intern B", day=self.days_ago(14))["application_id"]
+        self.assertIn("error", self.draft(thirteen))
+        self.assertNotIn("error", self.draft(fourteen))
+        self.assertEqual(self.draft_count(), 1)
+
+    def test_waiting_statuses_can_be_followed_up(self):
+        for i, status in enumerate(["applied", "assessment"]):
+            with self.subTest(status=status):
+                app_id = self.update(status, f"x{i}", role=f"Intern {i}",
+                                     day=self.days_ago(20))["application_id"]
+                self.assertNotIn("error", self.draft(app_id))
+        self.assertEqual(self.draft_count(), 2)
+
+    def test_a_refusal_does_not_use_up_the_per_run_cap(self):
+        fresh = self.update("applied", "x1", role="Intern A", day=self.days_ago(1))["application_id"]
+        quiet = [self.update("applied", f"y{i}", role=f"Intern B{i}", day=self.days_ago(20))["application_id"]
+                 for i in range(2)]
+        for _ in range(3):
+            self.assertIn("error", self.draft(fresh))
+        self.assertEqual(self.ctx.drafts_created, 0)
+        for app_id in quiet:                      # the cap is 2 in these tests: both still fit
+            self.assertNotIn("error", self.draft(app_id))
+
+    def test_create_draft_agrees_with_list_stale_applications(self):
+        # Every mix of status and age: create_draft must accept exactly what the list shows.
+        for status in tracker_db.STATUS_RANK:
+            for age in (0, 13, 14, 40):
+                self.update(status, f"{status}-{age}", role=f"{status} {age}", day=self.days_ago(age))
+        listed = {a["id"] for a in tracker_db.stale_applications(self.conn)}
+        allowed = {a["id"] for a in tracker_db.all_applications(self.conn)
+                   if check_follow_up_allowed(a) is None}
+        self.assertEqual(listed, allowed)
+        self.assertEqual(len(listed), 4)          # applied and assessment, at 14 and 40 days
+
+    def test_the_rule_on_its_own(self):
+        app = {"company": "Northbridge", "role": "Data Analyst", "status": "applied",
+               "last_update": "2026-11-17"}
+        self.assertIsNone(check_follow_up_allowed(app, today=date(2026, 12, 1)))         # 14 days
+        self.assertIsNotNone(check_follow_up_allowed(app, today=date(2026, 11, 30)))     # 13 days
+        self.assertIsNone(check_follow_up_allowed(app, stale_days=7, today=date(2026, 11, 24)))
 
 
 if __name__ == "__main__":
