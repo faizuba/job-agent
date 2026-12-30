@@ -27,6 +27,12 @@ STATUS_RANK = {
 }
 FINAL_STATUSES = {"offer", "rejected", "withdrawn"}
 
+# Follow-ups: an application is worth chasing only while it is still WAITING for an answer
+# and the company has been quiet for STALE_DAYS days. list_stale_applications shows these,
+# and create_draft (tools.py) refuses anything else, so the two always agree.
+WAITING_STATUSES = ("applied", "assessment")
+STALE_DAYS = 14
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS applications (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -145,7 +151,7 @@ def mark_processed(conn, email_id: str, outcome: str, commit: bool = True):
         conn.commit()
 
 
-def stale_applications(conn, days: int = 14) -> list[dict]:
+def stale_applications(conn, days: int = STALE_DAYS) -> list[dict]:
     """
     Applications still waiting (applied/assessment) with no news for `days` days,
     minus the ones that already got a follow-up during this silence. Without that last
@@ -153,12 +159,12 @@ def stale_applications(conn, days: int = 14) -> list[dict]:
     """
     cutoff = (date.today() - timedelta(days=days)).isoformat()
     rows = conn.execute(
-        "SELECT * FROM applications a WHERE status IN ('applied','assessment') "
+        "SELECT * FROM applications a WHERE status IN (?, ?) "
         "AND last_update <= ? "
         "AND NOT EXISTS (SELECT 1 FROM followups f "
         "                WHERE f.application_id = a.id AND f.silent_since = a.last_update) "
         "ORDER BY last_update",
-        (cutoff,),
+        (*WAITING_STATUSES, cutoff),
     ).fetchall()
     return [dict(r) for r in rows]
 
