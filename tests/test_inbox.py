@@ -98,6 +98,35 @@ class PlainTextPreferenceTests(unittest.TestCase):
         self.assertEqual(inbox._plain_text(payload), "")
 
 
+def content_type(value: str) -> list[dict]:
+    return [{"name": "Content-Type", "value": value}]
+
+
+class CharsetTests(unittest.TestCase):
+    def test_latin1_email_is_decoded_with_its_charset(self):
+        text = "Dear José, your application to Müller GmbH was received."
+        payload = part("text/plain", text, "iso-8859-1", content_type("text/plain; charset=ISO-8859-1"))
+        self.assertEqual(inbox._plain_text(payload), text)
+
+    def test_windows_1252_html_with_a_quoted_charset(self):
+        html = "<p>Salary: €55,000 – let’s talk</p>"
+        payload = part("text/html", html, "cp1252", content_type('text/html; charset="windows-1252"'))
+        self.assertEqual(inbox._plain_text(payload), "Salary: €55,000 – let’s talk")
+
+    def test_header_name_and_parameter_order_do_not_matter(self):
+        payload = part("text/plain", "Señor", "iso-8859-1",
+                       [{"name": "content-type", "value": "text/plain; format=flowed; CHARSET=latin-1"}])
+        self.assertEqual(inbox._plain_text(payload), "Señor")
+
+    def test_no_charset_means_utf8(self):
+        self.assertEqual(inbox._plain_text(part("text/plain", "Nguyễn ✓", headers=content_type("text/plain"))), "Nguyễn ✓")
+        self.assertEqual(inbox._plain_text(part("text/plain", "Nguyễn ✓")), "Nguyễn ✓")
+
+    def test_unknown_charset_falls_back_to_utf8_without_crashing(self):
+        payload = part("text/plain", "Zoë", headers=content_type("text/plain; charset=x-made-up"))
+        self.assertEqual(inbox._plain_text(payload), "Zoë")
+
+
 class GmailReadTests(unittest.TestCase):
     """GmailInbox.read() end to end, with a stand-in for the Gmail API client."""
 

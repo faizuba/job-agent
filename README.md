@@ -238,6 +238,11 @@ them on `application_id`.
 
 Tip: the first real run with `--days 60` backfills your history. After that, `--days 2` is enough.
 
+Real emails come in many shapes. The agent reads the plain-text copy of each email when there is one,
+falls back to the HTML copy (turned into plain text) when the sender only sent HTML, and decodes each
+part in the character set it was sent in, so names like José or Müller come through intact.
+`tests/test_inbox.py` checks these cases without a Google login.
+
 ## Run it every morning automatically
 
 **Mac / Linux:** `crontab -e`, then add (fix the paths):

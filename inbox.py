@@ -165,8 +165,24 @@ def _find_part(payload, mime_type: str) -> str:
 
 
 def _decode(part) -> str:
-    """Gmail sends each part's bytes as URL-safe base64."""
-    return base64.urlsafe_b64decode(part["body"]["data"]).decode("utf-8", "replace")
+    """Gmail sends each part's bytes as URL-safe base64, in the character set the part's
+    Content-Type header names ("text/plain; charset=iso-8859-1"). Decoding those bytes
+    as UTF-8 regardless would turn "José" into "Jos\ufffd"."""
+    raw = base64.urlsafe_b64decode(part["body"]["data"])
+    try:
+        return raw.decode(_charset(part), "replace")
+    except LookupError:                 # a charset Python doesn't know: UTF-8 is the best guess
+        return raw.decode("utf-8", "replace")
+
+
+def _charset(part) -> str:
+    """The charset from a part's Content-Type header, or UTF-8 if it doesn't say."""
+    for header in part.get("headers", []) or []:
+        if header.get("name", "").lower() == "content-type":
+            match = re.search(r'charset\s*=\s*"?([^";\s]+)', header.get("value", ""), re.IGNORECASE)
+            if match:
+                return match.group(1)
+    return "utf-8"
 
 
 class _HTMLText(HTMLParser):
