@@ -13,8 +13,10 @@ remembering. It's how you test agents safely before pointing them at real data.
 import base64
 import json
 import os
+import re
 from datetime import date, datetime, timedelta
 from email.mime.text import MIMEText
+from html.parser import HTMLParser
 from pathlib import Path
 
 MAX_BODY_CHARS = 3000   # long emails waste tokens (= money); the model rarely needs more
@@ -139,11 +141,84 @@ def _iso_date(msg) -> str:
 
 
 def _plain_text(payload) -> str:
-    """Emails are trees of parts (text, HTML, attachments). Find the plain-text part."""
-    if payload.get("mimeType") == "text/plain" and payload.get("body", {}).get("data"):
-        return base64.urlsafe_b64decode(payload["body"]["data"]).decode("utf-8", "replace")
+    """Emails are trees of parts (text, HTML, attachments). Return the body as plain text.
+
+    Most emails carry two copies of the body: plain text and HTML. The plain-text copy is
+    used when there is one. Many job-application systems send ONLY HTML, though, and
+    without the fallback the agent would read those emails as empty."""
+    text = _find_part(payload, "text/plain")
+    if text:
+        return text
+    html = _find_part(payload, "text/html")
+    return _html_to_text(html) if html else ""
+
+
+def _find_part(payload, mime_type: str) -> str:
+    """The decoded text of the first part of this type, searching the tree depth-first."""
+    if payload.get("mimeType") == mime_type and payload.get("body", {}).get("data"):
+        return _decode(payload)
     for part in payload.get("parts", []) or []:
-        text = _plain_text(part)
-        if text:
-            return text
+        found = _find_part(part, mime_type)
+        if found:
+            return found
     return ""
+
+
+def _decode(part) -> str:
+    """Gmail sends each part's bytes as URL-safe base64."""
+    return base64.urlsafe_b64decode(part["body"]["data"]).decode("utf-8", "replace")
+
+
+class _HTMLText(HTMLParser):
+    """Collects the readable text of an HTML email: what a person would see, not the tags."""
+
+    # Tags that sit on lines of their own, so their text shouldn't run into the next bit.
+    BLOCK = {"p", "div", "table", "ul", "ol", "blockquote", "hr", "h1", "h2", "h3", "h4", "h5", "h6"}
+    # Tags that only start a new line: a line break, a list item, a table row.
+    LINE = {"br", "li", "tr"}
+    # Table cells: a space between them, so "Role" and "Analyst" don't become "RoleAnalyst".
+    CELL = {"td", "th"}
+    # Tags whose content is never shown: code, styling and the page title.
+    HIDDEN = {"script", "style", "head", "title"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)   # turns &amp; into &, &nbsp; into a space, ...
+        self.pieces: list[str] = []
+        self.hidden = 0                           # > 0 while inside <script>, <style>, ...
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "body":
+            self.hidden = 0                       # </head> may be left out: <body> still ends it
+        elif tag in self.HIDDEN:
+            self.hidden += 1
+        elif tag in self.BLOCK or tag in self.LINE:
+            self.pieces.append("\n")
+        elif tag in self.CELL:
+            self.pieces.append(" ")
+
+    def handle_startendtag(self, tag, attrs):
+        # <br/>: one line break, not the two a separate start and end tag would add.
+        # A self-closed <script/> or <title/> has no content, so it hides nothing.
+        if tag not in self.HIDDEN:
+            self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag):
+        if tag in self.HIDDEN:
+            self.hidden = max(0, self.hidden - 1)
+        elif tag in self.BLOCK:
+            self.pieces.append("\n")
+
+    def handle_data(self, data):
+        if not self.hidden:
+            # In HTML, line breaks and runs of spaces in the source show as a single space.
+            self.pieces.append(re.sub(r"\s+", " ", data))
+
+
+def _html_to_text(html: str) -> str:
+    """Plain text from HTML: no tags, hidden parts dropped, at most one blank line in a row."""
+    parser = _HTMLText()
+    parser.feed(html)
+    parser.close()
+    lines = [re.sub(r" {2,}", " ", line).strip() for line in "".join(parser.pieces).split("\n")]
+    text = "\n".join(lines)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
