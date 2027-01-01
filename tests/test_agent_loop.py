@@ -146,6 +146,54 @@ class GuardrailTests(AgentLoopTestCase):
         self.assertIn(f"Stopped after {agent.MAX_STEPS} steps", final)
 
 
+class UnfinishedReplyTests(AgentLoopTestCase):
+    """A reply that ends for any reason other than "end_turn" didn't finish the job."""
+
+    def logged_run(self, *replies):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        log = RunLog("test-model", "practice", True, "Do the daily run.", runs_dir=tmp.name)
+        final = self.run_loop(FakeClient(replies), log=log)
+        return final, json.loads(self.ctx.log_path.read_text())
+
+    def test_a_reply_cut_off_at_max_tokens_is_reported_as_stopped_not_done(self):
+        # Cut off mid-tool-call: the tool_use block is there, but its input is incomplete.
+        final, data = self.logged_run(
+            reply(text("Updating Acme to"), tool("t1", "update_application"), stop_reason="max_tokens"))
+        self.assertTrue(final.startswith("Stopped in step 1 without finishing"), final)
+        self.assertIn("max_tokens", final)
+        self.assertIn(f"{agent.MAX_TOKENS:,}", final)
+        self.assertIn("Updating Acme to", final, "the cut-off text is kept so you can see where it stopped")
+        self.assertEqual(self.tool_calls, [], "a half-written tool call must not run")
+        self.assertTrue(data["stopped_early"])
+        self.assertEqual(data["final_summary"], final)
+
+    def test_a_cut_off_reply_later_in_the_run_says_which_step(self):
+        final, data = self.logged_run(
+            reply(tool("t1", "search_emails", query="x")),
+            reply(stop_reason="max_tokens"))
+        self.assertTrue(final.startswith("Stopped in step 2 without finishing"), final)
+        self.assertNotIn("last words", final, "nothing to quote when the reply had no text")
+        self.assertEqual(len(data["steps"]), 2)
+        self.assertTrue(data["stopped_early"])
+
+    def test_a_refusal_is_reported_as_stopped(self):
+        final, data = self.logged_run(reply(stop_reason="refusal"))
+        self.assertIn("declined to continue", final)
+        self.assertTrue(data["stopped_early"])
+
+    def test_an_unknown_stop_reason_is_named(self):
+        final = self.run_loop(FakeClient([reply(text("..."), stop_reason="something_new")]))
+        self.assertIn("stop_reason='something_new'", final)
+
+    def test_end_turn_and_stop_sequence_are_a_normal_finish(self):
+        for stop_reason in ("end_turn", "stop_sequence"):
+            with self.subTest(stop_reason=stop_reason):
+                final, data = self.logged_run(reply(text("All done."), stop_reason=stop_reason))
+                self.assertEqual(final, "All done.")
+                self.assertFalse(data["stopped_early"])
+
+
 class CachingTests(AgentLoopTestCase):
     def test_caching_on_marks_the_system_prompt_and_the_conversation(self):
         self.run_loop(FakeClient([reply(text("Done."))]))
