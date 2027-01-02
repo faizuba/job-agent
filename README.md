@@ -252,7 +252,7 @@ part in the character set it was sent in, so names like José or Müller come th
 The API key comes from `.env`, so it never has to appear in your crontab.
 **Windows:** Task Scheduler → Create Basic Task → Daily 7:00 → Start a program →
 `C:\path\to\job-agent\.venv\Scripts\python.exe` with arguments `main.py run --days 2` and
-"Start in" set to the job-agent folder. Set `ANTHROPIC_API_KEY` as a user environment variable.
+"Start in" set to the job-agent folder. The API key comes from `.env` here too.
 
 Your computer needs to be on at that time. Moving it to the cloud is a good later upgrade.
 

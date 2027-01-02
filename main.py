@@ -19,22 +19,36 @@ import tracker_db
 PRACTICE_DB = "tracker_practice.db"
 
 
-def load_env_file(filename: str = ".env") -> None:
+def load_env_file(path: Path | None = None) -> None:
     """Copy KEY=value lines from .env into the environment, so you don't have to
     `export ANTHROPIC_API_KEY=...` in every new terminal.
 
-    It's a tiny version of what the python-dotenv library does. A value you already
-    exported in your shell wins over the one in the file.
+    It's a tiny version of what the python-dotenv library does:
+      - blank lines and lines starting with # are skipped
+      - `export KEY=value` works too (some guides write .env files that way)
+      - empty values like `AGENT_MODEL=` are skipped, so the program's default is used
+        instead of an empty string
+      - a non-empty value you already exported in your shell wins over the file
     """
-    path = Path(__file__).with_name(filename)     # look next to main.py, not wherever you ran it from
+    if path is None:
+        path = Path(__file__).with_name(".env")   # look next to main.py, not wherever you ran it from
     if not path.exists():
         return
-    for line in path.read_text().splitlines():
+    # "utf-8-sig" removes the invisible byte-order mark some Windows editors put at the
+    # start of a file. Without it, the first line's name would be "\ufeffANTHROPIC_API_KEY".
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue                              # skip blank lines and comments
         key, value = line.split("=", 1)
-        os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+        key = key.strip()
+        if key.startswith("export "):
+            key = key[len("export "):].strip()
+        value = value.strip().strip("\"'")
+        if not key or not value:
+            continue                              # an empty value would hide the default
+        if not os.environ.get(key):               # your shell's value wins, unless it's empty
+            os.environ[key] = value
 
 
 def require_api_key():
