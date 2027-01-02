@@ -108,6 +108,8 @@ TOOL_SCHEMAS = [
         "name": "create_draft",
         "description": "Save a follow-up email as a DRAFT for the user to review. It is never sent automatically. "
                        "Keep it short (under 120 words), polite, and specific to the company and role. "
+                       "Only for applications from list_stale_applications: still at 'applied' or "
+                       "'assessment' with no news for 14+ days. "
                        "Only one follow-up per application is allowed until the company replies.",
         "input_schema": {
             "type": "object",
@@ -150,13 +152,39 @@ def check_event_date(value: str | None, today: date | None = None) -> str:
     return text
 
 
+def check_follow_up_allowed(app: dict, stale_days: int = tracker_db.STALE_DAYS,
+                            today: date | None = None) -> str | None:
+    """GUARDRAIL: only chase an application that is still waiting and has gone quiet.
+
+    The model picks the application_id for create_draft. If it picks the wrong one, or
+    misreads list_stale_applications, we must not save a "just checking in" draft for an
+    application that is already at interview, was rejected, or got an answer yesterday.
+    This is the same rule list_stale_applications uses, checked again here in code.
+
+    Returns None when a follow-up is fine, otherwise the reason, which goes back to the
+    model as an error so it can move on.
+    """
+    today = today or date.today()
+    name = f"{app['company']} / {app['role']}"
+    if app["status"] not in tracker_db.WAITING_STATUSES:
+        return (f"{name} is at '{app['status']}', so there is nothing to follow up on. "
+                f"Follow-ups are only for applications still at "
+                f"{' or '.join(repr(s) for s in tracker_db.WAITING_STATUSES)}.")
+    cutoff = (today - timedelta(days=stale_days)).isoformat()
+    if app["last_update"] > cutoff:   # YYYY-MM-DD text compares like dates
+        return (f"{name} last had news on {app['last_update']}, less than {stale_days} days ago. "
+                f"Only follow up after {stale_days} days without news.")
+    return None
+
+
 class ToolContext:
     """Everything tools need, plus per-run guardrail counters."""
 
-    def __init__(self, inbox, conn, max_drafts: int = 3):
+    def __init__(self, inbox, conn, max_drafts: int = 3, stale_days: int = tracker_db.STALE_DAYS):
         self.inbox = inbox
         self.conn = conn
         self.max_drafts = max_drafts
+        self.stale_days = stale_days   # days without news before a follow-up is allowed
         self.drafts_created = 0
         self.log = []   # human-readable record of every action, printed at the end
         self.log_path = None   # where the full JSON run log was saved (set by agent.py)
@@ -194,7 +222,7 @@ def run_tool(name: str, args: dict, ctx: ToolContext):
         return {"ok": True}
 
     if name == "list_stale_applications":
-        return tracker_db.stale_applications(ctx.conn, int(args.get("days", 14))) or "None."
+        return tracker_db.stale_applications(ctx.conn, int(args.get("days", ctx.stale_days))) or "None."
 
     if name == "create_draft":
         # GUARDRAIL: cap drafts per run, enforced in code, not just in the prompt.
@@ -204,6 +232,10 @@ def run_tool(name: str, args: dict, ctx: ToolContext):
         if app is None:
             return {"error": f"No application with id {args['application_id']}. "
                              "Use an id from list_stale_applications."}
+        # GUARDRAIL: only applications that are still waiting and have gone quiet.
+        not_allowed = check_follow_up_allowed(app, ctx.stale_days)
+        if not_allowed:
+            return {"error": not_allowed}
         # GUARDRAIL: one follow-up per silence, however many mornings the agent runs.
         drafted_at = tracker_db.followup_drafted_at(ctx.conn, app)
         if drafted_at:
